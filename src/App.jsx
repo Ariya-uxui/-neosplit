@@ -487,11 +487,17 @@ function App() {
     return () => unsub();
   }, [authReady, currentTripId]);
 
-  const markTransferPaid = (fromId, toId, paid) => {
+  // `amount` is stored alongside the paid flag (not just `true`) so a
+  // transfer that gets checked off, then changes size because a bill was
+  // added/edited/deleted before Settle All, doesn't stay silently marked
+  // "paid" against the WRONG amount — Settlement.jsx only honors this
+  // when the amount still matches what it just recalculated, the same
+  // staleness guard customSplit already uses.
+  const markTransferPaid = (fromId, toId, paid, amount) => {
     if (!currentTripId || !fromId || !toId) return;
     const key = `${fromId}__${toId}`;
     if (paid) {
-      set(ref(db, `trips/${currentTripId}/paidTransfers/${key}`), true);
+      set(ref(db, `trips/${currentTripId}/paidTransfers/${key}`), Number(amount) || 0);
     } else {
       remove(ref(db, `trips/${currentTripId}/paidTransfers/${key}`));
     }

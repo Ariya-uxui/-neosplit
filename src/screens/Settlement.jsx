@@ -142,7 +142,15 @@ function Settlement({
       const d = dCopy[i], c = cCopy[j];
       const amt = Math.min(d.amount, c.amount);
       const key = `${d.id}__${c.id}`;
-      transfers.push({ from: d.id, to: c.id, amount: Number(amt.toFixed(2)), key, paid: !!tripPaidTransfers[key] });
+      const roundedAmt = Number(amt.toFixed(2));
+      // Only trust a stored "paid" flag when it was checked off against
+      // THIS SAME amount — if a bill changed since (added/edited/deleted)
+      // and this pair now owes a different amount, treat it as unpaid
+      // again rather than silently hiding money that's actually still
+      // outstanding.
+      const storedPaidAmount = tripPaidTransfers[key];
+      const paid = storedPaidAmount != null && Math.abs(Number(storedPaidAmount) - roundedAmt) < 0.01;
+      transfers.push({ from: d.id, to: c.id, amount: roundedAmt, key, paid });
       d.amount = Number((d.amount - amt).toFixed(2));
       c.amount = Number((c.amount - amt).toFixed(2));
       if (d.amount <= 0.01) i++;
@@ -394,7 +402,7 @@ function Settlement({
                 }}>
                 <button
                   type="button"
-                  onClick={() => markTransferPaid && markTransferPaid(item.from, item.to, !item.paid)}
+                  onClick={() => markTransferPaid && markTransferPaid(item.from, item.to, !item.paid, item.amount)}
                   title={item.paid ? "Mark as not paid yet" : "Mark as paid"}
                   style={{
                     width: 26, height: 26, borderRadius: "50%", flexShrink: 0, cursor: "pointer",
@@ -423,9 +431,17 @@ function Settlement({
               </div>
             ))
           )}
-          <div style={{ fontSize: 11, color: "var(--ns-muted)", marginTop: -4, marginBottom: 14 }}>
-            Tap the circle once someone's actually paid — "Settle All" below still closes out every bill at once when everyone's done.
-          </div>
+          {/* Short primary line for mobile, per design review — the full
+              explanation is still here, just folded behind a tap instead
+              of always taking up screen space. */}
+          <details style={{ marginTop: -4, marginBottom: 14 }}>
+            <summary style={{ fontSize: 11, color: "var(--ns-muted)", cursor: "pointer", listStyle: "none" }}>
+              Mark transfers as paid, then close all bills. <span style={{ textDecoration: "underline" }}>Help</span>
+            </summary>
+            <div style={{ fontSize: 11, color: "var(--ns-muted)", marginTop: 6 }}>
+              Tap the circle once someone's actually paid — "Settle All" below still closes out every bill at once when everyone's done.
+            </div>
+          </details>
         </>
       )}
 

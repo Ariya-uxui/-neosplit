@@ -1,9 +1,13 @@
 import React, { useMemo, useState, useEffect } from "react";
 import "../App.css";
  
-function SplitCalculator({ setPage, selectedBill }) {
+function SplitCalculator({ setPage, selectedBill, tripMembers = [] }) {
   const [amount, setAmount] = useState(0);
   const [people, setPeople] = useState(1);
+
+  // bill.paidBy stores a member id now, not a name — this is the one
+  // place that id gets turned back into a display name.
+  const nameOf = (id) => tripMembers.find((m) => m.id === id)?.name || id || "";
  
   useEffect(() => {
     if (selectedBill) {
@@ -46,7 +50,7 @@ function SplitCalculator({ setPage, selectedBill }) {
               {title}
             </div>
             <div style={{ fontSize: 12, color: "var(--ns-muted)", marginTop: 2 }}>
-              Paid by {selectedBill.paidBy}
+              Paid by {nameOf(selectedBill.paidBy)}
             </div>
           </div>
           <div style={{ textAlign: "right" }}>

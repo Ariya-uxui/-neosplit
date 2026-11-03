@@ -151,7 +151,7 @@ function Leaderboard({ setPage, authReady, currentGangId, gangName, gangCreatorI
           🏆 Gang Reward
         </div>
         <div style={{ fontSize: 11, color: "var(--ns-muted)", marginBottom: 8 }}>
-          Unlocks when the whole gang's Gang Pts (below) add up to the target — redeeming a reward never lowers this.
+          Unlocks when everyone's points combined hit the target — redeeming a reward never lowers this.
         </div>
         {nextReward ? (
           <>
@@ -164,6 +164,12 @@ function Leaderboard({ setPage, authReady, currentGangId, gangName, gangCreatorI
             <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
               <span style={{ fontSize: 12, fontWeight: 700, color: "var(--ns-text)" }}>
                 {groupTotal} / {nextReward.threshold} pts
+                {/* This is the whole group's number, not any one person's —
+                    called out right next to the figure itself (not just in
+                    a caption above) since that's the one thing a reader
+                    scanning just this card would otherwise misread as their
+                    own score. */}
+                <span style={{ fontWeight: 400, color: "var(--ns-muted)", fontSize: 11 }}> combined</span>
               </span>
               <span style={{ fontSize: 12, color: "var(--ns-g)", fontWeight: 700 }}>
                 {nextReward.threshold - groupTotal} pts to unlock

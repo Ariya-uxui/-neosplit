@@ -123,7 +123,11 @@ function BillHistory({ setPage, tripBills = [], setSelectedBill }) {
                   </div>
                 </div>
                 <div style={{ textAlign: "right", flexShrink: 0 }}>
-                  <div style={{ fontFamily: "var(--ns-syne)", fontSize: 15, fontWeight: 800, color: "var(--ns-text)", marginBottom: 5 }}>
+                  {/* DM Sans + tabular figures instead of the display
+                      font — stays legible on a long amount at list-row
+                      size and lines up cleanly down the list, per design
+                      review. */}
+                  <div style={{ fontFamily: "var(--ns-dm)", fontVariantNumeric: "tabular-nums", fontSize: 15, fontWeight: 700, color: "var(--ns-text)", marginBottom: 5 }}>
                     {bill.amount.toLocaleString()} THB
                   </div>
                   <span className={`ns-badge ${isFinished ? "ns-badge-green" : "ns-badge-yellow"}`}>

@@ -111,11 +111,16 @@ function Bills({ setPage, tripBills = [], setSelectedBill }) {
                 </div>
               </div>
               <div style={{ textAlign: "right", flexShrink: 0 }}>
-                <div style={{ fontFamily: "var(--ns-syne)", fontSize: 15, fontWeight: 800, color: "var(--ns-text)", marginBottom: 6 }}>
+                {/* The Syne display font is the app's signature look for
+                    big hero numbers, but it runs wide/cramped on a long
+                    amount at list-row size (e.g. "1,883.20 THB") — DM
+                    Sans with tabular figures stays legible and lines up
+                    cleanly down a list of rows, per design review. */}
+                <div style={{ fontFamily: "var(--ns-dm)", fontVariantNumeric: "tabular-nums", fontSize: 15, fontWeight: 700, color: "var(--ns-text)", marginBottom: 6 }}>
                   {bill.amount.toLocaleString()} THB
                 </div>
                 <span className={`ns-badge ${isFinished ? "ns-badge-green" : "ns-badge-yellow"}`}>
-                  {isFinished ? "✅ Done" : "⏳ Pending"}
+                  {isFinished ? "✅ Settled" : "⏳ Pending"}
                 </span>
               </div>
             </div>

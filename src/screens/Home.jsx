@@ -285,7 +285,7 @@ function Home({ setPage, tripBills = [], tripMembers = [], userProfile, trips = 
                 </div>
               </div>
               <span className={`ns-badge ${bill.status === "Finished" ? "ns-badge-green" : "ns-badge-yellow"}`}>
-                {bill.status === "Finished" ? "Done" : "Pending"}
+                {bill.status === "Finished" ? "Settled" : "Pending"}
               </span>
             </div>
           ))}
