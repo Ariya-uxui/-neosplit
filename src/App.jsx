@@ -464,6 +464,39 @@ function App() {
     return () => unsub();
   }, [authReady, currentGangId, userProfile?.id]);
 
+  // ── Per-transfer "paid" tracking ──
+  // Smart Transfers is a NETTED result across every pending bill — it
+  // doesn't map 1:1 to any one bill, so it can't reuse bill.status. In
+  // real life people pay each other one at a time, not all at once, so
+  // each transfer (a from→to pair) needs its own "has this actually been
+  // paid yet" flag that the group can check off independently, well
+  // before everyone's done and "Settle All" makes sense to press. Keyed
+  // by `${fromId}__${toId}` under the trip, so it's naturally scoped to
+  // THIS trip's current pending bills; settleAllBills clears it once
+  // those bills move to Finished, since a fresh batch of pending bills
+  // means a fresh set of transfers to check off.
+  const [tripPaidTransfers, setTripPaidTransfers] = useState({});
+  useEffect(() => {
+    if (!authReady || !currentTripId) {
+      setTripPaidTransfers({});
+      return;
+    }
+    const unsub = onValue(ref(db, `trips/${currentTripId}/paidTransfers`), (snap) => {
+      setTripPaidTransfers(snap.val() || {});
+    });
+    return () => unsub();
+  }, [authReady, currentTripId]);
+
+  const markTransferPaid = (fromId, toId, paid) => {
+    if (!currentTripId || !fromId || !toId) return;
+    const key = `${fromId}__${toId}`;
+    if (paid) {
+      set(ref(db, `trips/${currentTripId}/paidTransfers/${key}`), true);
+    } else {
+      remove(ref(db, `trips/${currentTripId}/paidTransfers/${key}`));
+    }
+  };
+
   useEffect(() => {
     localStorage.setItem("neosplitProfile", JSON.stringify(userProfile));
   }, [userProfile]);
@@ -730,6 +763,10 @@ function App() {
     set(ref(db, `trips/${currentTripId}/bills`), obj);
     setSelectedBill(null);
     setCustomSplit(null);
+    // This batch of pending bills is done, so whatever was individually
+    // checked off as paid against it is done too — clear it rather than
+    // let stale from→to keys linger for whatever bills come next.
+    remove(ref(db, `trips/${currentTripId}/paidTransfers`));
   };
 
   // ── Member actions ──
@@ -1159,7 +1196,7 @@ function App() {
       case "receipt":         return <Bills {...p} setSelectedBill={setSelectedBill} />;
       case "billhistory":     return <BillHistory {...p} setSelectedBill={setSelectedBill} />;
       case "billdetail":      return <BillDetail {...p} selectedBill={selectedBill} startEditExpense={startEditExpense} />;
-      case "settlement":      return <Settlement {...p} settleAllBills={settleAllBills} selectedBill={selectedBill} onSettleAndEarnPoints={addPoints} userProfile={userProfile} customSplit={customSplit} />;
+      case "settlement":      return <Settlement {...p} settleAllBills={settleAllBills} selectedBill={selectedBill} onSettleAndEarnPoints={addPoints} userProfile={userProfile} customSplit={customSplit} tripPaidTransfers={tripPaidTransfers} markTransferPaid={markTransferPaid} />;
       case "splitbill":       return <SplitBill setPage={setPage} tripBills={tripBills} tripMembers={tripMembers} setSelectedBill={setSelectedBill} customSplit={customSplit} setCustomSplit={setCustomSplit} />;
       case "splitcalculator": return <SplitCalculator setPage={setPage} selectedBill={selectedBill} />;
       case "profile":         return <Profile setPage={setPage} userProfile={userProfile} setUserProfile={setUserProfile} renameProfile={renameProfile} theme={theme} setTheme={setTheme} />;

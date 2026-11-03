@@ -30,6 +30,14 @@ function Settlement({
   onSettleAndEarnPoints,
   userProfile,
   customSplit = null,
+  // Which from→to transfers have already been paid, outside the app —
+  // people pay each other one at a time in real life, not all at once,
+  // so this lets each transfer be checked off independently instead of
+  // waiting for everyone before pressing one big "Settle All". Keyed by
+  // `${fromId}__${toId}`; App.jsx clears it once Settle All actually
+  // moves these bills to Finished.
+  tripPaidTransfers = {},
+  markTransferPaid,
 }) {
   const [expandedBalance, setExpandedBalance] = useState(null);
 
@@ -133,17 +141,25 @@ function Settlement({
     while (i < dCopy.length && j < cCopy.length) {
       const d = dCopy[i], c = cCopy[j];
       const amt = Math.min(d.amount, c.amount);
-      transfers.push({ from: d.id, to: c.id, amount: Number(amt.toFixed(2)) });
+      const key = `${d.id}__${c.id}`;
+      transfers.push({ from: d.id, to: c.id, amount: Number(amt.toFixed(2)), key, paid: !!tripPaidTransfers[key] });
       d.amount = Number((d.amount - amt).toFixed(2));
       c.amount = Number((c.amount - amt).toFixed(2));
       if (d.amount <= 0.01) i++;
       if (c.amount <= 0.01) j++;
     }
+    // Paid transfers sink to the bottom so what's still outstanding is
+    // always what you see first.
+    transfers.sort((a, b) => (a.paid === b.paid ? 0 : a.paid ? 1 : -1));
 
     const totalAmount = billsForCalculation.reduce((s, b) => s + (Number(b.amount) || 0), 0);
-    const amountToTransfer = transfers.reduce((s, t) => s + t.amount, 0);
-    return { balances, transfers, totalAmount, amountToTransfer };
-  }, [billsForCalculation, tripMembers, customApplies, customSplit]);
+    // Headline number + "remaining" count only ever count what's NOT been
+    // checked off yet — a transfer someone already paid shouldn't still
+    // show up in "left to settle".
+    const unpaidTransfers = transfers.filter((t) => !t.paid);
+    const amountToTransfer = unpaidTransfers.reduce((s, t) => s + t.amount, 0);
+    return { balances, transfers, unpaidTransfers, totalAmount, amountToTransfer };
+  }, [billsForCalculation, tripMembers, customApplies, customSplit, tripPaidTransfers]);
 
   const getCategoryIcon = (cat) =>
     ({ Food:"🍜", Ticket:"🎫", Transport:"🚕", Travel:"🚕", Merch:"🛍️", Hotel:"🏨" }[cat] || "💸");
@@ -210,7 +226,10 @@ function Settlement({
           <span style={{ fontSize: 16, color: "var(--ns-muted)", marginLeft: 6 }}>THB</span>
         </div>
         <div style={{ fontSize: 12, color: "var(--ns-muted)", marginTop: 5 }}>
-          {result.transfers.length} transfer{result.transfers.length !== 1 ? "s" : ""} remaining
+          {result.unpaidTransfers.length} transfer{result.unpaidTransfers.length !== 1 ? "s" : ""} remaining
+          {result.transfers.length > result.unpaidTransfers.length && (
+            <span> · {result.transfers.length - result.unpaidTransfers.length} already paid</span>
+          )}
         </div>
         {customApplies && (
           <div style={{ marginTop: 8, fontSize: 12, color: "var(--ns-text2)" }}>
@@ -367,11 +386,31 @@ function Settlement({
             </div>
           ) : (
             result.transfers.map((item, index) => (
-              <div key={`${item.from}-${item.to}-${index}`} className="ns-card"
-                style={{ display: "flex", justifyContent: "space-between", alignItems: "center", animationDelay: `${index * 0.08}s`, animation: "cardUp 0.3s ease" }}>
+              <div key={item.key} className="ns-card"
+                style={{
+                  display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10,
+                  animationDelay: `${index * 0.08}s`, animation: "cardUp 0.3s ease",
+                  opacity: item.paid ? 0.55 : 1,
+                }}>
+                <button
+                  type="button"
+                  onClick={() => markTransferPaid && markTransferPaid(item.from, item.to, !item.paid)}
+                  title={item.paid ? "Mark as not paid yet" : "Mark as paid"}
+                  style={{
+                    width: 26, height: 26, borderRadius: "50%", flexShrink: 0, cursor: "pointer",
+                    border: `2px solid ${item.paid ? "var(--ns-g)" : "var(--ns-border)"}`,
+                    background: item.paid ? "var(--ns-g)" : "transparent",
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                    fontSize: 13, color: "#000", fontWeight: 800,
+                  }}
+                >
+                  {item.paid ? "✓" : ""}
+                </button>
                 <div style={{ flex: 1 }}>
-                  <div style={{ fontSize: 13, color: "var(--ns-muted)", marginBottom: 4 }}>Transfer</div>
-                  <div style={{ fontSize: 14, color: "var(--ns-text)" }}>
+                  <div style={{ fontSize: 13, color: "var(--ns-muted)", marginBottom: 4 }}>
+                    {item.paid ? "Paid" : "Transfer"}
+                  </div>
+                  <div style={{ fontSize: 14, color: "var(--ns-text)", textDecoration: item.paid ? "line-through" : "none" }}>
                     <span style={{ fontWeight: 700, color: "var(--ns-r)" }}>{nameOf(item.from)}</span>
                     <span style={{ margin: "0 8px", color: "var(--ns-muted)" }}>→</span>
                     <span style={{ fontWeight: 700, color: "var(--ns-g)" }}>{nameOf(item.to)}</span>
@@ -384,6 +423,9 @@ function Settlement({
               </div>
             ))
           )}
+          <div style={{ fontSize: 11, color: "var(--ns-muted)", marginTop: -4, marginBottom: 14 }}>
+            Tap the circle once someone's actually paid — "Settle All" below still closes out every bill at once when everyone's done.
+          </div>
         </>
       )}
 
