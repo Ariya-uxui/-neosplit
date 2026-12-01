@@ -28,7 +28,21 @@ function EditTrip({ setPage, currentTrip, tripMembers = [], tripBills = [], user
     setEditError("");
   };
 
+  // A member who's in an unsettled bill can't be removed: that bill would
+  // still split money to/from them, but they'd vanish from the trip — you'd
+  // see a nameless "Removed member" owing/owed real money in Settlement.
+  const memberInPendingBill = (id) =>
+    tripBills.some(
+      (b) => b.status !== "Finished" && (b.paidBy === id || (Array.isArray(b.sharedBy) && b.sharedBy.includes(id)))
+    );
+
   const handleRemoveMember = (member) => {
+    if (memberInPendingBill(member.id)) {
+      window.alert(
+        `${member.name} is still in a bill that hasn't been settled.\n\nSettle that bill first, or edit/delete it, then you can remove ${member.name} from the trip.`
+      );
+      return;
+    }
     if (memberHasData(member.id)) {
       const ok = window.confirm(
         `${member.name} has existing expenses in this trip.\n\nRemoving them may affect settlement calculations. Their past bills and points stay on record — they just won't be listed as a trip member anymore.\n\nRemove anyway?`

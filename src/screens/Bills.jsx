@@ -1,8 +1,10 @@
 import React, { useState } from "react";
 import "../App.css";
  
-function Bills({ setPage, tripBills = [], setSelectedBill }) {
+function Bills({ setPage, tripBills = [], tripMembers = [], setSelectedBill }) {
   const [filter, setFilter] = useState("All");
+
+  const nameOf = (id) => tripMembers.find((m) => m.id === id)?.name || (String(id || "").startsWith("member-") ? "Removed member" : id) || "";
  
   const getIcon = (cat) =>
     ({ Food:"🍜", Ticket:"🎫", Transport:"🚕", Travel:"🚕", Merch:"🛍️", Hotel:"🏨" }[cat] || "🧾");
@@ -105,7 +107,7 @@ function Bills({ setPage, tripBills = [], setSelectedBill }) {
                 <div>
                   <div className="ns-bill-name">{bill.name}</div>
                   <div className="ns-bill-meta">
-                    Paid by {bill.paidBy} · {bill.pax} people · {splitPerPerson} THB/person
+                    Paid by {nameOf(bill.paidBy)} · {bill.pax} people · {splitPerPerson} THB/person
                   </div>
                   <div className="ns-bill-meta">{bill.date}</div>
                 </div>

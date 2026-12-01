@@ -38,13 +38,36 @@ function Settlement({
   // moves these bills to Finished.
   tripPaidTransfers = {},
   markTransferPaid,
+  addMember,
+  editMember,
 }) {
   const [expandedBalance, setExpandedBalance] = useState(null);
+  // Inline rename straight from a Balances row — no trip back to EditTrip.
+  const [renamingId, setRenamingId] = useState(null);
+  const [renameValue, setRenameValue] = useState("");
 
   // tripMembers is [{id, name}] — bill.paidBy/sharedBy and customSplit
   // all store/key by id, not name. This is the one place display names
   // get resolved.
-  const nameOf = (id) => tripMembers.find((m) => m.id === id)?.name || id || "";
+  const nameOf = (id) => tripMembers.find((m) => m.id === id)?.name || (String(id || "").startsWith("member-") ? "Removed member" : id) || "";
+
+  const isStillMember = (id) => tripMembers.some((m) => m.id === id);
+  const startRename = (id) => {
+    setRenamingId(id);
+    setRenameValue(isStillMember(id) ? nameOf(id) : "");
+  };
+  // Someone who was removed from the trip but is still in an unsettled
+  // bill has no name any more — saving a name re-adds them under the SAME
+  // id, so the bill's history reattaches to them instead of staying orphaned.
+  const saveRename = () => {
+    const trimmed = renameValue.trim();
+    if (trimmed) {
+      if (isStillMember(renamingId)) editMember && editMember(renamingId, trimmed);
+      else addMember && addMember(trimmed, renamingId);
+    }
+    setRenamingId(null);
+    setRenameValue("");
+  };
 
   const billsForCalculation = useMemo(() => {
     const sourceBills =
@@ -340,9 +363,33 @@ function Settlement({
                     {displayName.charAt(0).toUpperCase()}
                   </div>
                   <div style={{ flex: 1 }}>
-                    <div style={{ fontSize: 14, fontWeight: 700, color: "var(--ns-text)", marginBottom: 3 }}>
-                      {displayName}{isYou && <span style={{ color: "var(--ns-muted)", fontWeight: 400 }}> (You)</span>}
-                    </div>
+                    {renamingId === id ? (
+                      <div style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 3 }} onClick={(e) => e.stopPropagation()}>
+                        <input
+                          autoFocus
+                          value={renameValue}
+                          placeholder="Name"
+                          onChange={(e) => setRenameValue(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") saveRename();
+                            if (e.key === "Escape") setRenamingId(null);
+                          }}
+                          style={{ flex: 1, minWidth: 0, padding: "6px 8px", borderRadius: 8, border: "1px solid var(--ns-border)", background: "transparent", color: "var(--ns-text)", fontSize: 14 }}
+                        />
+                        <button type="button" onClick={saveRename} style={{ background: "none", border: "none", color: "var(--ns-g)", fontSize: 16, cursor: "pointer" }}>✓</button>
+                        <button type="button" onClick={() => setRenamingId(null)} style={{ background: "none", border: "none", color: "var(--ns-muted)", fontSize: 16, cursor: "pointer" }}>✕</button>
+                      </div>
+                    ) : (
+                      <div style={{ fontSize: 14, fontWeight: 700, color: "var(--ns-text)", marginBottom: 3, display: "flex", alignItems: "center", gap: 6 }}>
+                        <span>{displayName}{isYou && <span style={{ color: "var(--ns-muted)", fontWeight: 400 }}> (You)</span>}</span>
+                        <button
+                          type="button"
+                          title={isStillMember(id) ? "Rename" : "Name this person"}
+                          onClick={(e) => { e.stopPropagation(); startRename(id); }}
+                          style={{ background: "none", border: "none", cursor: "pointer", color: "var(--ns-muted)", fontSize: 12, padding: 0 }}
+                        >✏️</button>
+                      </div>
+                    )}
                     <div style={{ fontSize: 12, color: "var(--ns-muted)" }}>{isPos ? "Gets back" : "Owes"}</div>
                   </div>
                   <div style={{ fontFamily: "var(--ns-syne)", fontSize: 18, fontWeight: 800, color: isPos ? "var(--ns-g)" : "var(--ns-r)", textAlign: "right" }}>

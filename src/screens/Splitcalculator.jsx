@@ -7,7 +7,7 @@ function SplitCalculator({ setPage, selectedBill, tripMembers = [] }) {
 
   // bill.paidBy stores a member id now, not a name — this is the one
   // place that id gets turned back into a display name.
-  const nameOf = (id) => tripMembers.find((m) => m.id === id)?.name || id || "";
+  const nameOf = (id) => tripMembers.find((m) => m.id === id)?.name || (String(id || "").startsWith("member-") ? "Removed member" : id) || "";
  
   useEffect(() => {
     if (selectedBill) {

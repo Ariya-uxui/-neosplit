@@ -1202,9 +1202,9 @@ function App() {
       case "receipt":         return <Bills {...p} setSelectedBill={setSelectedBill} />;
       case "billhistory":     return <BillHistory {...p} setSelectedBill={setSelectedBill} />;
       case "billdetail":      return <BillDetail {...p} selectedBill={selectedBill} startEditExpense={startEditExpense} />;
-      case "settlement":      return <Settlement {...p} settleAllBills={settleAllBills} selectedBill={selectedBill} onSettleAndEarnPoints={addPoints} userProfile={userProfile} customSplit={customSplit} tripPaidTransfers={tripPaidTransfers} markTransferPaid={markTransferPaid} />;
+      case "settlement":      return <Settlement {...p} settleAllBills={settleAllBills} selectedBill={selectedBill} onSettleAndEarnPoints={addPoints} userProfile={userProfile} customSplit={customSplit} tripPaidTransfers={tripPaidTransfers} markTransferPaid={markTransferPaid} addMember={addMember} editMember={editMember} />;
       case "splitbill":       return <SplitBill setPage={setPage} tripBills={tripBills} tripMembers={tripMembers} setSelectedBill={setSelectedBill} customSplit={customSplit} setCustomSplit={setCustomSplit} />;
-      case "splitcalculator": return <SplitCalculator setPage={setPage} selectedBill={selectedBill} />;
+      case "splitcalculator": return <SplitCalculator setPage={setPage} selectedBill={selectedBill} tripMembers={tripMembers} />;
       case "profile":         return <Profile setPage={setPage} userProfile={userProfile} setUserProfile={setUserProfile} renameProfile={renameProfile} theme={theme} setTheme={setTheme} />;
       case "trophy":
       case "leaderboard":     return <Leaderboard setPage={setPage} authReady={authReady} currentGangId={currentGangId} gangName={gangName} gangCreatorId={gangCreatorId} currentTrip={currentTrip} userProfile={userProfile} tripMembers={tripMembers} gangMembers={gangMembers} tripMilestones={tripMilestones} addGangMilestone={addGangMilestone} deleteGangMilestone={deleteGangMilestone} />;
