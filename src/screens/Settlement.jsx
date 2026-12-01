@@ -1,24 +1,140 @@
 import React, { useMemo, useState } from "react";
 import "../App.css";
 
+// Single source of truth for "who owes whom". Settlement.jsx (the live
+// screen) and ExportSummary.jsx (the shareable summary) both call
+// computeSettlement(), so the two can never disagree — Export no longer
+// does its own, slightly different, maths.
+
 // Splits `amount` (THB) among `people` (member ids) so the satang amounts
-// always sum to exactly `amount` — no more "33.33 × 3 = 99.99, where did
-// the last satang go" ambiguity. Whoever's left over gets it
-// deterministically (first people in the list, in order), so the same
-// bill always splits the same way every time it's recalculated, not just
-// on average. Copied verbatim into Settlement.test.js — keep both in sync.
-const splitDeterministic = (amount, people) => {
+// always sum to exactly `amount`. Whoever's left over gets the extra satang
+// deterministically (first people in the list, in order), so the same bill
+// always splits the same way every time it's recalculated.
+export const splitDeterministic = (amount, people) => {
   const n = people.length;
   const result = {};
   if (n === 0) return result;
   const totalCents = Math.round((Number(amount) || 0) * 100);
   const baseCents = Math.floor(totalCents / n);
-  const remainderCents = totalCents - baseCents * n; // 0..n-1 leftover satang
+  const remainderCents = totalCents - baseCents * n;
   people.forEach((person, i) => {
     const cents = baseCents + (i < remainderCents ? 1 : 0);
     result[person] = cents / 100;
   });
   return result;
+};
+
+// Bills that still count toward what's owed.
+export const getPendingBills = (tripBills = []) =>
+  tripBills.filter((b) => b.status !== "Finished");
+
+// Normalises raw bills into the shape computeSettlement expects.
+export const normalizeBills = (sourceBills = []) =>
+  sourceBills.map((bill) => {
+    const sharedBy =
+      Array.isArray(bill.sharedBy) && bill.sharedBy.length > 0 ? bill.sharedBy : [];
+    const peopleCount = sharedBy.length || Number(bill.pax) || 1;
+    return {
+      ...bill,
+      name: bill.name || bill.title || "Untitled Expense",
+      amount: Number(bill.amount) || 0,
+      paidBy: bill.paidBy || "",
+      sharedBy,
+      peopleCount,
+      splitAmount: peopleCount > 0 ? (Number(bill.amount) || 0) / peopleCount : 0,
+    };
+  });
+
+// A Custom Split only applies when what was assigned still adds up to what's
+// actually pending now (and never to a single selected bill) — otherwise
+// it's stale and silently ignored.
+export const customSplitApplies = (customSplit, tripBills = [], selectedBill = null) => {
+  if (!customSplit || selectedBill) return false;
+  const pendingTotal = getPendingBills(tripBills).reduce(
+    (s, b) => s + (Number(b.amount) || 0), 0
+  );
+  const assigned = Object.values(customSplit).reduce((s, v) => s + (Number(v) || 0), 0);
+  return Math.abs(assigned - pendingTotal) < 0.01;
+};
+
+export const computeSettlement = ({
+  bills = [],            // already passed through normalizeBills()
+  tripMembers = [],
+  customSplit = null,
+  customApplies = false,
+  paidTransfers = {},    // { "fromId__toId": amountWhenMarkedPaid }
+}) => {
+  const memberSet = new Set(tripMembers.map((m) => m.id));
+  bills.forEach((bill) => {
+    if (bill.paidBy) memberSet.add(bill.paidBy);
+    bill.sharedBy.forEach((id) => memberSet.add(id));
+  });
+
+  const balances = {};
+  Array.from(memberSet).forEach((id) => { balances[id] = 0; });
+
+  if (customApplies) {
+    bills.forEach((bill) => {
+      if (!bill.paidBy) return;
+      if (balances[bill.paidBy] === undefined) balances[bill.paidBy] = 0;
+      balances[bill.paidBy] += bill.amount;
+    });
+    Object.keys(balances).forEach((id) => {
+      balances[id] -= Number(customSplit[id]) || 0;
+    });
+  } else {
+    bills.forEach((bill) => {
+      const amount = Number(bill.amount) || 0;
+      const payer = bill.paidBy;
+      const participants = bill.sharedBy || [];
+      if (!payer || participants.length === 0) return;
+      const shares = splitDeterministic(amount, participants);
+      if (balances[payer] === undefined) balances[payer] = 0;
+      balances[payer] += amount;
+      participants.forEach((id) => {
+        if (balances[id] === undefined) balances[id] = 0;
+        balances[id] -= shares[id];
+      });
+    });
+  }
+
+  const creditors = [];
+  const debtors = [];
+  Object.entries(balances).forEach(([id, balance]) => {
+    const rounded = Number(balance.toFixed(2));
+    if (rounded > 0.01) creditors.push({ id, amount: rounded });
+    else if (rounded < -0.01) debtors.push({ id, amount: Math.abs(rounded) });
+  });
+  creditors.sort((a, b) => b.amount - a.amount);
+  debtors.sort((a, b) => b.amount - a.amount);
+
+  const transfers = [];
+  let i = 0, j = 0;
+  const cCopy = creditors.map((c) => ({ ...c }));
+  const dCopy = debtors.map((d) => ({ ...d }));
+  while (i < dCopy.length && j < cCopy.length) {
+    const d = dCopy[i], c = cCopy[j];
+    const amt = Math.min(d.amount, c.amount);
+    const key = `${d.id}__${c.id}`;
+    const roundedAmt = Number(amt.toFixed(2));
+    // Only trust a stored "paid" flag when it was checked off against THIS
+    // SAME amount — if a bill changed since, treat it as unpaid again rather
+    // than hiding money that's actually still outstanding.
+    const storedPaidAmount = paidTransfers[key];
+    const paid = storedPaidAmount != null && Math.abs(Number(storedPaidAmount) - roundedAmt) < 0.01;
+    transfers.push({ from: d.id, to: c.id, amount: roundedAmt, key, paid });
+    d.amount = Number((d.amount - amt).toFixed(2));
+    c.amount = Number((c.amount - amt).toFixed(2));
+    if (d.amount <= 0.01) i++;
+    if (c.amount <= 0.01) j++;
+  }
+  // Paid transfers sink to the bottom so what's outstanding is seen first.
+  transfers.sort((a, b) => (a.paid === b.paid ? 0 : a.paid ? 1 : -1));
+
+  const totalAmount = bills.reduce((s, b) => s + (Number(b.amount) || 0), 0);
+  const unpaidTransfers = transfers.filter((t) => !t.paid);
+  const amountToTransfer = unpaidTransfers.reduce((s, t) => s + t.amount, 0);
+  return { balances, transfers, unpaidTransfers, totalAmount, amountToTransfer };
 };
 
 function Settlement({
@@ -75,20 +191,7 @@ function Settlement({
         ? [selectedBill]
         : tripBills.filter((bill) => bill.status !== "Finished");
 
-    return sourceBills.map((bill) => {
-      const sharedBy =
-        Array.isArray(bill.sharedBy) && bill.sharedBy.length > 0
-          ? bill.sharedBy : [];
-      const peopleCount = sharedBy.length || Number(bill.pax) || 1;
-      return {
-        ...bill,
-        name: bill.name || bill.title || "Untitled Expense",
-        amount: Number(bill.amount) || 0,
-        paidBy: bill.paidBy || "",
-        sharedBy, peopleCount,
-        splitAmount: peopleCount > 0 ? (Number(bill.amount) || 0) / peopleCount : 0,
-      };
-    });
+    return normalizeBills(sourceBills);
   }, [tripBills, selectedBill]);
 
   // Custom Split only ever covers ALL pending bills at once (that's the
@@ -98,99 +201,22 @@ function Settlement({
   // now — if a bill got added/edited/deleted/settled since Custom Split
   // was set, the old amounts could easily not cover the real total
   // anymore, so it's silently ignored rather than used stale.
-  const pendingTotal = useMemo(
-    () => tripBills
-      .filter((b) => b.status !== "Finished")
-      .reduce((s, b) => s + (Number(b.amount) || 0), 0),
-    [tripBills]
+  const customApplies = useMemo(
+    () => customSplitApplies(customSplit, tripBills, selectedBill),
+    [customSplit, tripBills, selectedBill]
   );
-  const customApplies = useMemo(() => {
-    if (!customSplit || selectedBill) return false;
-    const assigned = Object.values(customSplit).reduce((s, v) => s + (Number(v) || 0), 0);
-    return Math.abs(assigned - pendingTotal) < 0.01;
-  }, [customSplit, pendingTotal, selectedBill]);
 
-  const result = useMemo(() => {
-    const memberSet = new Set(tripMembers.map((m) => m.id));
-    billsForCalculation.forEach((bill) => {
-      if (bill.paidBy) memberSet.add(bill.paidBy);
-      bill.sharedBy.forEach((id) => memberSet.add(id));
-    });
-
-    const balances = {};
-    Array.from(memberSet).forEach((id) => { balances[id] = 0; });
-
-    if (customApplies) {
-      // Payer credited in full for each bill; everyone debited by their
-      // FIXED custom amount once (not per bill, and not an equal share).
-      billsForCalculation.forEach((bill) => {
-        if (!bill.paidBy) return;
-        if (balances[bill.paidBy] === undefined) balances[bill.paidBy] = 0;
-        balances[bill.paidBy] += bill.amount;
-      });
-      Object.keys(balances).forEach((id) => {
-        balances[id] -= Number(customSplit[id]) || 0;
-      });
-    } else {
-      billsForCalculation.forEach((bill) => {
-        const amount = Number(bill.amount) || 0;
-        const payer = bill.paidBy;
-        const participants = bill.sharedBy || [];
-        if (!payer || participants.length === 0) return;
-        const shares = splitDeterministic(amount, participants);
-        if (balances[payer] === undefined) balances[payer] = 0;
-        balances[payer] += amount;
-        participants.forEach((id) => {
-          if (balances[id] === undefined) balances[id] = 0;
-          balances[id] -= shares[id];
-        });
-      });
-    }
-
-    const creditors = [];
-    const debtors = [];
-    Object.entries(balances).forEach(([id, balance]) => {
-      const rounded = Number(balance.toFixed(2));
-      if (rounded > 0.01) creditors.push({ id, amount: rounded });
-      else if (rounded < -0.01) debtors.push({ id, amount: Math.abs(rounded) });
-    });
-    creditors.sort((a, b) => b.amount - a.amount);
-    debtors.sort((a, b) => b.amount - a.amount);
-
-    const transfers = [];
-    let i = 0, j = 0;
-    const cCopy = creditors.map(c => ({ ...c }));
-    const dCopy = debtors.map(d => ({ ...d }));
-    while (i < dCopy.length && j < cCopy.length) {
-      const d = dCopy[i], c = cCopy[j];
-      const amt = Math.min(d.amount, c.amount);
-      const key = `${d.id}__${c.id}`;
-      const roundedAmt = Number(amt.toFixed(2));
-      // Only trust a stored "paid" flag when it was checked off against
-      // THIS SAME amount — if a bill changed since (added/edited/deleted)
-      // and this pair now owes a different amount, treat it as unpaid
-      // again rather than silently hiding money that's actually still
-      // outstanding.
-      const storedPaidAmount = tripPaidTransfers[key];
-      const paid = storedPaidAmount != null && Math.abs(Number(storedPaidAmount) - roundedAmt) < 0.01;
-      transfers.push({ from: d.id, to: c.id, amount: roundedAmt, key, paid });
-      d.amount = Number((d.amount - amt).toFixed(2));
-      c.amount = Number((c.amount - amt).toFixed(2));
-      if (d.amount <= 0.01) i++;
-      if (c.amount <= 0.01) j++;
-    }
-    // Paid transfers sink to the bottom so what's still outstanding is
-    // always what you see first.
-    transfers.sort((a, b) => (a.paid === b.paid ? 0 : a.paid ? 1 : -1));
-
-    const totalAmount = billsForCalculation.reduce((s, b) => s + (Number(b.amount) || 0), 0);
-    // Headline number + "remaining" count only ever count what's NOT been
-    // checked off yet — a transfer someone already paid shouldn't still
-    // show up in "left to settle".
-    const unpaidTransfers = transfers.filter((t) => !t.paid);
-    const amountToTransfer = unpaidTransfers.reduce((s, t) => s + t.amount, 0);
-    return { balances, transfers, unpaidTransfers, totalAmount, amountToTransfer };
-  }, [billsForCalculation, tripMembers, customApplies, customSplit, tripPaidTransfers]);
+  // Same function ExportSummary uses — one calculation, two screens.
+  const result = useMemo(
+    () => computeSettlement({
+      bills: billsForCalculation,
+      tripMembers,
+      customSplit,
+      customApplies,
+      paidTransfers: tripPaidTransfers,
+    }),
+    [billsForCalculation, tripMembers, customApplies, customSplit, tripPaidTransfers]
+  );
 
   const getCategoryIcon = (cat) =>
     ({ Food:"🍜", Ticket:"🎫", Transport:"🚕", Travel:"🚕", Merch:"🛍️", Hotel:"🏨" }[cat] || "💸");
