@@ -28,7 +28,11 @@ const CATEGORIES = [
   { id: "Other",     icon: "💸" },
 ];
 
-function EditExpense({ setPage, editingExpense, updateExpense, tripMembers = [] }) {
+// Same id format App.jsx / Addexpense.jsx use, so a person added from here
+// can go straight into this bill's "Shared By" before Firebase echoes back.
+const makeMemberId = () => `member-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+
+function EditExpense({ setPage, editingExpense, updateExpense, tripMembers = [], addMember }) {
   const [expenseName, setExpenseName] = useState("");
   const [amount, setAmount]           = useState("");
   const [paidBy, setPaidBy]           = useState("");
@@ -36,6 +40,9 @@ function EditExpense({ setPage, editingExpense, updateExpense, tripMembers = [] 
   const [date, setDate]               = useState(todayInput());
   const [sharedBy, setSharedBy]       = useState([]);
   const [errors, setErrors]           = useState({});
+  const [showAddMember, setShowAddMember] = useState(false);
+  const [newMemberName, setNewMemberName] = useState("");
+  const [addMemberError, setAddMemberError] = useState("");
 
   useEffect(() => {
     if (editingExpense) {
@@ -53,7 +60,27 @@ function EditExpense({ setPage, editingExpense, updateExpense, tripMembers = [] 
       setDate(toInputDate(editingExpense.date) || todayInput());
       setSharedBy(initialSharedBy);
     }
-  }, [editingExpense, tripMembers]);
+    // Only re-fill the form when a DIFFERENT expense is opened. Depending
+    // on tripMembers too used to wipe the user's unsaved edits every time
+    // Firebase echoed a member change back — and would now wipe the person
+    // you just added from this screen.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editingExpense?.id]);
+
+  const handleAddMember = () => {
+    const trimmed = newMemberName.trim();
+    if (!trimmed) return;
+    const newId = makeMemberId();
+    const addedId = addMember ? addMember(trimmed, newId) : null;
+    if (!addedId) {
+      setAddMemberError("That name is already in this trip");
+      return;
+    }
+    setSharedBy((prev) => [...prev, addedId]);
+    setNewMemberName("");
+    setAddMemberError("");
+    setShowAddMember(false);
+  };
 
   const toggleMember = (member) =>
     setSharedBy((prev) =>
@@ -218,7 +245,46 @@ function EditExpense({ setPage, editingExpense, updateExpense, tripMembers = [] 
                 {sharedBy.includes(m.id) ? "✓ " : ""}{m.name}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => setShowAddMember((v) => !v)}
+              style={{
+                padding: "7px 14px", borderRadius: 100, cursor: "pointer",
+                border: "1px dashed var(--ns-border)", background: "transparent",
+                color: "var(--ns-text2)", fontSize: 12, fontWeight: 600,
+              }}
+            >
+              + Add person
+            </button>
           </div>
+          {showAddMember && (
+            <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+              <input
+                className="ns-input"
+                autoFocus
+                placeholder="Name"
+                value={newMemberName}
+                onChange={(e) => { setNewMemberName(e.target.value); setAddMemberError(""); }}
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); handleAddMember(); } }}
+                style={{ flex: 1 }}
+              />
+              <button
+                type="button"
+                onClick={handleAddMember}
+                style={{
+                  padding: "10px 16px", borderRadius: 12, cursor: "pointer",
+                  background: "color-mix(in srgb, var(--ns-g) 15%, transparent)",
+                  border: "1px solid color-mix(in srgb, var(--ns-g) 30%, transparent)",
+                  color: "var(--ns-g)", fontSize: 13, fontWeight: 700, whiteSpace: "nowrap",
+                }}
+              >
+                Add ✓
+              </button>
+            </div>
+          )}
+          {addMemberError && (
+            <div style={{ fontSize: 11, color: "var(--ns-r)", marginTop: 6 }}>{addMemberError}</div>
+          )}
           {errors.sharedBy && (
             <div style={{ fontSize: 11, color: "var(--ns-r)", marginTop: 4 }}>{errors.sharedBy}</div>
           )}
